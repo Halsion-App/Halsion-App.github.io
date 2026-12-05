@@ -21,6 +21,12 @@ support and `app-ads.txt`. Pushing to `main` deploys https://halsion-app.github.
 Plain HTML and CSS: no build step and no JavaScript framework. Preview locally with `python3 -m http.server` and open
 http://localhost:8000.
 
+Tests: `python3 -m unittest discover -s tests` (standard library only; `tests/test_site.py`). `.githooks/pre-commit`
+runs them before every commit (the workspace `./setup.sh` turns the hook on). They check well-formed pages, local links,
+the stable URLs, the AdMob line, no scripts, embeds or outside resources, no emails or phone numbers, and that the
+privacy and terms pages have every section of both apps' policies and the home page names every app language (read
+from the apps' `origin/main` next to this repo; skipped when they aren't there).
+
 ## Ground rules
 1. **`privacy.html` must match the in-app policy** (iOS `Features/About/AboutContent.swift`, Android `privacy_*`
    strings). Change all three together and say so in the commit. Reason: store reviews and the consent message
