@@ -7,6 +7,7 @@ this repo (../Halsion-iOS, ../Halsion-Android) and are skipped when those aren't
 """
 
 import html
+import json
 import re
 import subprocess
 import unittest
@@ -119,6 +120,29 @@ class PagesTests(unittest.TestCase):
             with self.subTest(page=path.name):
                 self.assertTrue(Page(path).meta.get("description"), "empty meta description")
 
+    def test_every_page_has_one_main_landmark(self):
+        # Screen readers jump to the content past the header (audit W-04).
+        for path in PAGES:
+            with self.subTest(page=path.name):
+                self.assertEqual([t for t, _ in Page(path).tags].count("main"), 1)
+
+    def test_header_and_footer_links_are_at_least_24px_tall(self):
+        # WCAG 2.2 target size (audit W-04).
+        css = (SITE / "style.css").read_text(encoding="utf-8")
+        for selector in ("nav a{", "footer a{"):
+            with self.subTest(selector=selector):
+                rule = css.split(selector, 1)[1].split("}", 1)[0]
+                self.assertIn("display:inline-block", rule)
+                self.assertIn("min-height:24px", rule)
+
+    def test_home_page_has_a_social_preview(self):
+        # Open Graph tags, so a shared link shows the name, line and icon (audit W-05).
+        meta = {a.get("property"): a.get("content") for t, a in page("index.html").tags if t == "meta" and "property" in a}
+        for key in ("og:title", "og:description", "og:url", "og:image"):
+            with self.subTest(key=key):
+                self.assertTrue(meta.get(key))
+        self.assertTrue(meta["og:image"].startswith("https://halsion-app.github.io/"))
+
     def test_every_page_links_to_support_privacy_and_terms(self):
         for path in PAGES:
             with self.subTest(page=path.name):
@@ -211,16 +235,27 @@ class MatchesTheAppsTests(unittest.TestCase):
                 with self.subTest(page=page_name, section=title):
                     self.assertIn(html.unescape(title.replace("\\'", "'")), headings)
 
-    def test_privacy_and_terms_have_every_section_of_the_ios_policy(self):
-        about = from_main("Halsion-iOS", "Halsion/Features/About/AboutContent.swift")
-        if about is None:
+    def test_privacy_and_terms_say_what_the_ios_policy_says(self):
+        catalog = from_main("Halsion-iOS", "Halsion/Resources/Localizable.xcstrings")
+        if catalog is None:
             self.skipTest("Halsion-iOS isn't next to this repo")
-        titles = re.findall(r'title: "([^"]+)"', about)
-        self.assertTrue(titles)
+        strings = json.loads(catalog)["strings"]
+        english = {key: value["localizations"]["en"]["stringUnit"]["value"] for key, value in strings.items()
+                   if key.startswith(("privacy_", "terms_")) and "en" in value.get("localizations", {})}
+        titles = [text for key, text in english.items() if key.endswith("_title")]
+        if not titles:
+            self.skipTest("The iOS policy isn't in its string catalog on origin/main yet")
         headings = page("privacy.html").headings + page("terms.html").headings
         for title in titles:
             with self.subTest(section=title):
                 self.assertIn(title, headings)
+        # Sections the apps word alike must read the same here; backups, App Lock, purchases and changes are worded
+        # for both phones on the site.
+        text = visible_text(SITE / "privacy.html") + visible_text(SITE / "terms.html")
+        for key, body in english.items():
+            if key.endswith("_body") and not key.startswith(("privacy_changes", "terms_changes")):
+                with self.subTest(section=key):
+                    self.assertIn(body, text)
 
     def test_home_page_names_every_app_language(self):
         source = from_main("Halsion-Android", "app/src/main/java/com/halsion/app/core/locale/AppLanguage.kt")
